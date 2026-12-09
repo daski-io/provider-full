@@ -5,6 +5,7 @@ import { DispatchRejectedError, DispatchStatusError } from "./dispatchErrors.js"
 import type { StandardQuoteService } from "./quote.js";
 import { QuoteRefusedError } from "./quoteErrors.js";
 import { isIpInRanges, requestClientIp } from "../security/rateLimit.js";
+import { STATUS_REUSE_HEADER, STATUS_REUSE_VERSION } from "./statusReuse.js";
 import { createStatusFailureBudget, sendAmbiguousUnavailable, sendSignedJson } from "./transport.js";
 
 const DISPATCH_BODY_KEYS = "dispatch,evidenceBundle,quote,request";
@@ -23,7 +24,8 @@ function exactBody(body: unknown, keys: string): body is Record<string, unknown>
  * empty 503 whenever admission exists
  * or its outcome is unknown, never a JSON error. Status uses
  * `404 {"error":"dispatch_status_unavailable","reason":"outcome_policy"}`
- * only for proven absence of any claim for the order.
+ * only for proven absence of any claim for the order. Every 200 status answer
+ * carries `daski-status-reuse: 1`.
  */
 export function mountProtocolRoutes(router: Router, services: {
   quote: StandardQuoteService;
@@ -78,7 +80,10 @@ export function mountProtocolRoutes(router: Router, services: {
     }
     try {
       if (!exactBody(req.body, "query")) throw DispatchStatusError.rejected(null);
-      sendSignedJson(res, await services.dispatch.status(req.body.query));
+      const answer = await services.dispatch.status(req.body.query);
+      // Every 200 answer says this provider speaks status reuse v1 (statusReuse.ts).
+      res.setHeader(STATUS_REUSE_HEADER, STATUS_REUSE_VERSION);
+      sendSignedJson(res, answer);
     } catch (error) {
       const failure = error instanceof DispatchStatusError ? error : DispatchStatusError.unavailable();
       if (failure.status === 400 || failure.status === 401) statusFailures.recordFailure(req);

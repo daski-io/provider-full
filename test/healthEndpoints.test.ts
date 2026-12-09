@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   identity: true,
   owing: new Set<string>(),
   queries: [] as string[],
+  invariants: [] as string[],
 }));
 vi.mock("../src/core/db/pool.js", () => ({
   checkDatabase: async () => h.database,
@@ -40,7 +41,10 @@ vi.mock("../src/core/serviceRegistry/registry.js", () => ({
     { manifest: { slug: "svc-paused" }, operations: { readiness: { requiredWorkers: ["svc-paused-poller"] } } },
   ],
 }));
-vi.mock("../src/core/serviceRegistry/readiness.js", () => ({ serviceInvariantFailures: async () => [] }));
+vi.mock("../src/core/serviceRegistry/readiness.js", () => ({
+  SCREENING_UNBOUND: "screening policy has no binding for this service",
+  serviceInvariantFailures: async () => h.invariants,
+}));
 vi.mock("../src/core/chain/providerIdentity.js", () => ({
   getProviderIdentityAuthorization: () => ({ ok: h.identity, checkedAt: new Date(), reason: null }),
   recordProviderIdentityVerification: () => undefined,
@@ -76,7 +80,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  Object.assign(h, { database: true, minimumEpoch: 1, identity: true, owing: new Set<string>(), queries: [] });
+  Object.assign(h, { database: true, minimumEpoch: 1, identity: true, owing: new Set<string>(), queries: [], invariants: [] });
   health.setServiceStatuses({ "svc-live": { active: true, tokenId: "1", registrationVerified: true, standardRailVerified: true } });
   health.setRetainedServicing({ ok: true, gaps: [] });
   for (const worker of [...CORE, "svc-live-worker"]) health.heartbeatWorker(worker);
@@ -113,6 +117,16 @@ describe("health endpoints (C05)", () => {
     h.identity = false;
     await expect(get("/ready")).resolves.toMatchObject({
       status: 200, body: { admission: { status: "stopped", codes: ["identity_unverified"] } },
+    });
+  });
+
+  it("stops new sales on an active service's outage, but never on its missing screening binding alone", async () => {
+    h.invariants = ["screening policy has no binding for this service"];
+    await expect(get("/ready")).resolves.toMatchObject({ status: 200, body: { admission: { status: "open", codes: [] } } });
+    health.resetReadinessForTests();
+    h.invariants = ["screening policy has no binding for this service", "supplier unreachable"];
+    await expect(get("/ready")).resolves.toMatchObject({
+      status: 200, body: { admission: { status: "stopped", codes: ["service_invariant"] } },
     });
   });
 

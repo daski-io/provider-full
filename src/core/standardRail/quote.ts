@@ -3,6 +3,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { config as coreConfig } from "../config.js";
 import { getServiceBySlug } from "../db/queries/services.js";
 import { getAdapter } from "../serviceRegistry/registry.js";
+import { serviceScreeningUnbound } from "../serviceRegistry/readiness.js";
 import { contractHandler } from "../serviceRegistry/retainedHandlers.js";
 import { supplierCostCeilingFromQuote } from "../serviceRegistry/supplierCostCeiling.js";
 import type { FulfillmentAdapter, QuoteResult, SupplierCostCeiling } from "../serviceRegistry/types.js";
@@ -127,7 +128,10 @@ export class StandardQuoteService {
     }
     if (!validate(args.request)) throw requestInvalid(providerSchemaFieldErrors(validate.errors));
     const service = await getServiceBySlug(outcome.serviceSlug);
-    if (!service?.is_active) throw new QuoteRefusedError(503, "service_unavailable");
+    // A screened service the policy does not name yet is off sale on its own.
+    if (!service?.is_active || serviceScreeningUnbound(outcome.serviceSlug)) {
+      throw new QuoteRefusedError(503, "service_unavailable");
+    }
     if (this.gates.salesAdmission && (await this.gates.salesAdmission()).status !== "open") {
       throw new QuoteRefusedError(503, "service_unavailable");
     }

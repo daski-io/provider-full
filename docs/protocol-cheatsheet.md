@@ -99,7 +99,9 @@ Those refusals are `400 {"error":"invalid_json"}`,
 
 Answers are plain `application/json`; the starter installs no compression
 middleware. Signed answers carry `Cache-Control: no-store`: they are built and
-signed for each request and never cached.
+signed for each request and never served from an HTTP cache. The one exception
+to signing each request is a dispatch status answer under status reuse v1
+(below), which may repeat the order's earlier signed answer.
 
 ## Quotes and intake
 
@@ -259,6 +261,39 @@ minute is answered `429 {"error":"rate_limit_exceeded"}` before any signature
 recovery until the minute passes; verified reads and `RATE_LIMIT_BYPASS_IPS`
 never consume that budget. The terminal
 `resultHash` comes from the frozen terminal-result store described below.
+
+### Status reuse v1
+
+Every 200 status answer carries the header `daski-status-reuse: 1`
+(`src/core/standardRail/statusReuse.ts`), which promises the gateway two
+things:
+
+- A `DispatchStatusQueryV1` may be valid for up to 31 days (2,678,400
+  seconds) and issued up to 31 days ago. Every other check of the question
+  is unchanged; quotes, dispatches and lifecycle grants keep their short
+  lifetimes.
+- For a question with more than 120 seconds left, while the order's answer
+  is unchanged apart from `operations.observedAt`, the answer may be the one
+  signed earlier, byte for byte: same `observedAt`, same `signature`, same
+  `terminalAttestation`. "Unchanged" compares the task id, the task's write
+  version, dispatch hash, state, operations (revision and projection), the
+  terminal attestation payload and the keys that sign them. The write
+  version moves on every state change, so a state that changed and changed
+  back between two status reads is signed afresh: an answer the lifecycle or
+  dispatch path signed meanwhile may be newer than the remembered one, and
+  the gateway ignores an observation older than the one it holds.
+
+A gateway that knows the header then signs one status question per order,
+valid 30 days, instead of one every poll, and accepts an observation of any
+age for it; so an unchanged order costs neither side a signature. A gateway
+that does not know the header keeps sending 60-second questions and refuses
+an observation older than 300 seconds, which is why a question with 120
+seconds or less left is always signed afresh. The provider keeps only each
+order's stamp and signatures (never the answer's content), in each process's
+memory, for at most 10,000 orders, least recently read first out; an earlier
+observation never replaces a later one, and each process, and each restart,
+signs once more. The
+dispatch answer itself is always signed afresh.
 
 ## Lifecycle actions
 

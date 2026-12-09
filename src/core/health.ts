@@ -14,7 +14,7 @@ import {
   getProviderIdentityAuthorization,
   recordProviderIdentityVerification,
 } from "./chain/providerIdentity.js";
-import { serviceInvariantFailures } from "./serviceRegistry/readiness.js";
+import { SCREENING_UNBOUND, serviceInvariantFailures } from "./serviceRegistry/readiness.js";
 import {
   getServiceRegistrationAuthorization,
   getServiceRegistrationHealth,
@@ -363,7 +363,9 @@ async function checkServiceInvariants(
   const failures: Record<string, string[]> = {};
   await Promise.all(getAllServices().map(async (module) => {
     if (!active.has(module.manifest.slug)) return;
-    const reasons = await serviceInvariantFailures(module);
+    // A screened service the policy does not name yet is off sale on its own
+    // (serviceScreeningUnbound); it never stops the other services' sales.
+    const reasons = (await serviceInvariantFailures(module)).filter((reason) => reason !== SCREENING_UNBOUND);
     if (reasons.length > 0) failures[module.manifest.slug] = reasons;
   }));
   return failures;

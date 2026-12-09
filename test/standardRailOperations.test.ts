@@ -85,13 +85,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function statusQuery(order: DispatchArgs): Promise<SignedEnvelope<DispatchStatusQueryV1>> {
+async function statusQuery(order: DispatchArgs, lifetime = 60): Promise<SignedEnvelope<DispatchStatusQueryV1>> {
   const issuedAt = now();
   return signGatewayEnvelope<DispatchStatusQueryV1>({
     artifactType: "DispatchStatusQueryV1", environment: ENVIRONMENT, chainId: CHAIN_ID,
     audience: PROVIDER_AUDIENCE, signerKeyId: "gateway-dispatch", privateKey: gatewayKey,
-    issuedAt, validBefore: issuedAt + 60,
-    payload: { orderId: order.dispatch.payload.orderId, dispatchHash: canonicalHash(order.dispatch), issuedAt, validBefore: issuedAt + 60 },
+    issuedAt, validBefore: issuedAt + lifetime,
+    payload: {
+      orderId: order.dispatch.payload.orderId, dispatchHash: canonicalHash(order.dispatch),
+      issuedAt, validBefore: issuedAt + lifetime,
+    },
   }) as Promise<SignedEnvelope<DispatchStatusQueryV1>>;
 }
 
@@ -247,5 +250,57 @@ describe("fresh observations of unchanged orders (C-T10)", () => {
     expect(gatewayOperationsDecision(stored, changed.operations)).toBe("store");
     // The same content under the old revision is what the gateway refuses.
     expect(gatewayOperationsDecision(stored, { ...changed.operations, revision: 0 })).toBe("conflict");
+  });
+});
+
+describe("status reuse v1 over the stored order", () => {
+  // The new gateway's question: valid 30 days.
+  const longLived = (order: DispatchArgs) => statusQuery(order, 30 * 86_400);
+  // A second passes, so a freshly signed answer carries a later observedAt.
+  const nextSecond = () => new Promise((resolve) => setTimeout(resolve, 1_100));
+
+  it("answers an unchanged order's long-lived reads with its earlier signed answer, and signs again once it changes", async () => {
+    const { order, response, dispatchHash } = await admitted({ status: "working" });
+    const first = await service().status(await longLived(order));
+    await nextSecond();
+    const again = await service().status(await longLived(order));
+    expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+    await acceptDispatchResponse(again, expectation(dispatchHash));
+    // A short question is signed afresh and stamped with the later read.
+    const short = await service().status(await statusQuery(order));
+    expect(short.operations.observedAt).toBeGreaterThan(first.operations.observedAt);
+    expect(short.signature).not.toBe(first.signature);
+    const support = {
+      reviewId: randomUUID(), status: "open",
+      lastAcceptedRequest: { requestId: randomUUID(), messageId: randomUUID(), acceptedAt: now() },
+    };
+    await database.pool.query(
+      "UPDATE standard_dispatch_claims SET operations_revision=1,operations_projection=$2::jsonb WHERE transaction_id=$1",
+      [response.taskId, JSON.stringify({ fulfillment: null, support, recovery: null })],
+    );
+    const changed = await service().status(await longLived(order));
+    expect(changed.operations).toMatchObject({ revision: 1, support });
+    await acceptDispatchResponse(changed, expectation(dispatchHash));
+  });
+
+  it("keeps a completed order's signed answer and attestation for long-lived reads", async () => {
+    const { order, dispatchHash } = await admitted({
+      status: "completed", artifacts: [{ name: "receipt", data: { ok: true } }],
+    });
+    const first = await service().status(await longLived(order));
+    await nextSecond();
+    const again = await service().status(await longLived(order));
+    expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+    const accepted = await acceptDispatchResponse(again, expectation(dispatchHash));
+    expect(accepted.evidence?.payload).toMatchObject({ state: "completed" });
+  });
+
+  it("answers the dispatch itself freshly signed, as before", async () => {
+    const { order } = await admitted({ status: "working" });
+    const status = await service().status(await longLived(order));
+    await nextSecond();
+    const replay = await service().accept(order);
+    expect(replay.state).toBe("working");
+    expect(replay.operations.observedAt).toBeGreaterThan(status.operations.observedAt);
   });
 });

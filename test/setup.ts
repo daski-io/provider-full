@@ -197,3 +197,10 @@ registerScreeningExtension({
   },
   phoneCountryCandidates() { return null; },
 });
+
+// The paid-artifact contract (src/core/engine/paidArtifactContract.ts): every
+// test that persists a paid order's result through core fails on the first
+// artifact the gateway would refuse. The module touches no database, so
+// loading it here comes before no test file's mocks that matter.
+const { enforcePaidArtifactContract } = await import("../src/core/engine/paidArtifactContract.js");
+enforcePaidArtifactContract(true);

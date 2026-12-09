@@ -26,6 +26,7 @@ import { ProviderEvidenceVerifier } from "./evidence.js";
 import { verifyGatewayEnvelope } from "./gatewayEnvelope.js";
 import { runtimeGatewaySigners } from "./gatewaySigners.js";
 import { recordStandardSecurityIncident } from "./incidents.js";
+import { STATUS_QUERY_MAX_LIFETIME_SECONDS, STATUS_REUSE_MIN_REMAINING_SECONDS } from "./statusReuse.js";
 import type { DispatchStatusQueryV1 } from "./types.js";
 
 export { shouldLinkAssetOwnership } from "./dispatchExecution.js";
@@ -57,8 +58,15 @@ export class StandardDispatchService {
    * Answer a reconciliation query. The query is verified before any claim is
    * looked up, and `noClaim()` is used only when an authoritative probe
    * proves that no claim exists and no admission is in flight.
+   *
+   * Status reuse v1 (statusReuse.ts): a query may be valid for, and may have
+   * been issued up to, 31 days; every other check is the same as for any
+   * gateway envelope. Only a long-lived query, which only a gateway that
+   * accepts old observations sends, may be answered with the order's earlier
+   * signed answer; a short one is signed afresh, as before.
    */
   async status(value: unknown): Promise<DispatchSnapshotV1> {
+    const now = Math.floor(Date.now() / 1_000);
     const envelope = await verifyGatewayEnvelope<DispatchStatusQueryV1>(value, {
       artifactType: "DispatchStatusQueryV1",
       schemaVersion: 1,
@@ -67,8 +75,11 @@ export class StandardDispatchService {
       chainId: this.chainId,
       audience: this.config.providerAudience,
       signers: runtimeGatewaySigners(this.config.gatewayDispatchSigner, this.config.gatewayPreviousSigner),
-      lifetime: { maxRemainingSeconds: 120, maxAgeSeconds: 120 },
-    }).catch((error: unknown) => { throw DispatchStatusError.rejected(error); });
+      lifetime: {
+        maxRemainingSeconds: STATUS_QUERY_MAX_LIFETIME_SECONDS,
+        maxAgeSeconds: STATUS_QUERY_MAX_LIFETIME_SECONDS,
+      },
+    }, now).catch((error: unknown) => { throw DispatchStatusError.rejected(error); });
     const query = envelope.payload;
     if (
       query.issuedAt !== envelope.issuedAt || query.validBefore !== envelope.validBefore ||
@@ -91,7 +102,9 @@ export class StandardDispatchService {
     }
     if (claim.dispatchHash !== query.dispatchHash) throw DispatchStatusError.conflict();
     try {
-      return await signedDispatchSnapshot(this.config, { ...key, dispatchHash: query.dispatchHash });
+      return await signedDispatchSnapshot(this.config, { ...key, dispatchHash: query.dispatchHash }, {
+        reuse: envelope.validBefore - now > STATUS_REUSE_MIN_REMAINING_SECONDS,
+      });
     } catch {
       throw DispatchStatusError.unavailable();
     }

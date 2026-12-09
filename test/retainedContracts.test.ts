@@ -11,7 +11,7 @@ const {
   executableDefinitionHash,
 } = await import("../src/core/serviceRegistry/executableContracts.js");
 const {
-  assetActionHandler, contractHandler, hasRetainedContracts, registerRetainedContracts,
+  assetActionHandler, contractHandler, hasRetainedContracts, paidResultSchemas, registerRetainedContracts,
   registeredExecutableHashes, retainedTaskHandler, RetainedHandlerUnavailableError,
 } = await import("../src/core/serviceRegistry/retainedHandlers.js");
 const { orderSigningKeys, parseRetainedSigningKeys, SigningKeyUnavailableError } =
@@ -129,6 +129,21 @@ describe("executable contracts", () => {
     await expect(retainedTaskHandler("notes", "write", "task-3")).rejects.toBeInstanceOf(RetainedHandlerUnavailableError);
     h.query.mockResolvedValueOnce({ rows: [{ listing: null, action_definition_hash: null }] });
     await expect(retainedTaskHandler("notes", "write", "task-4")).resolves.toEqual({ kind: "current" });
+  });
+});
+
+describe("paid result schemas", () => {
+  it("lists the current and every retained result schema of a paid skill, for the paid-artifact contract", () => {
+    const renamed = contract({ title: text }, { resultSchema: closed({ summary: text }) });
+    registerRetainedContracts(module([{ contract: renamed, adapter: retained }]));
+    expect(paidResultSchemas("write")).toEqual([closed({ note: text }), closed({ summary: text })]);
+    expect(paidResultSchemas("unknown")).toEqual([]);
+  });
+
+  it("leaves out a retained contract that needed no payment", () => {
+    const free = contract({ title: text }, { resultSchema: closed({ summary: text }), paymentRequired: false });
+    registerRetainedContracts(module([{ contract: free, adapter: retained }]));
+    expect(paidResultSchemas("write")).toEqual([closed({ note: text })]);
   });
 });
 

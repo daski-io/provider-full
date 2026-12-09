@@ -6,6 +6,41 @@ All notable changes to this project will be documented here.
 
 ### Added
 
+- The paid-artifact contract, enforced in tests. Result persistence checks a
+  paid order's committed artifacts plus the new ones against the gateway's
+  projection of a paid result (`src/core/standardRail/gatewayResultProjection.ts`,
+  mirrored from the gateway): the gateway merges every artifact of a completed
+  order and refuses the whole result when one holds a key the paid result
+  schema does not declare, a part that is not data, or two disagree on a key,
+  so one progress artifact with a stray field makes a completed order
+  unreadable. The check runs under the skill's current and every retained
+  contract, and `test/setup.ts` switches it on for every test file. It knows
+  a skill's paid result schemas once its service is registered
+  (`registerService`) in the test, so a service's tests that register it
+  fail on the first artifact the gateway would refuse; tests that persist
+  results without registering a service are not checked. Production never
+  switches it on and records results unchanged. The
+  gateway's fixed allowances for a few named artifacts of earlier paid
+  handlers are left out, so the check is stricter there. See
+  [docs/adding-a-service.md](docs/adding-a-service.md#5-implement-fulfillment).
+- Status reuse v1 on `POST /standard-rail/dispatch/status`. Every 200 answer
+  carries `daski-status-reuse: 1`, and the provider accepts a status question
+  valid for up to 31 days and issued up to 31 days ago (every other check is
+  unchanged). For a question with more than 120 seconds left, while an
+  order's answer is unchanged apart from `operations.observedAt`, the provider
+  may return the answer it signed earlier, byte for byte, instead of signing
+  again. "Unchanged" includes the task's write version, which every state
+  change moves, so a state that changed and changed back between two status
+  reads is signed afresh and never repeated older than an answer the
+  lifecycle or dispatch path gave the gateway meanwhile. A gateway that knows the header signs one 30-day question per order
+  instead of one per poll, so an unchanged open order costs neither side a
+  signature every ten seconds. A gateway without it keeps its 60-second
+  questions, which are always answered with a fresh signature, so every
+  combination of old and new gateway and provider keeps working. Only each
+  order's stamp and signatures are kept, in each process's memory, for at
+  most 10,000 orders; each process, and each restart, signs once more. No schema, migration or
+  configuration change. See
+  [docs/protocol-cheatsheet.md](docs/protocol-cheatsheet.md#status-reuse-v1).
 - Order deliverables. A service whose result is partly behind an owner action
   on the asset an order created (an API key, a document) declares it with the
   optional `fulfillment.orderDeliverables` facet. On the artifact read of a
@@ -22,12 +57,24 @@ All notable changes to this project will be documented here.
   answers exactly as before. See
   [docs/adding-a-service.md](docs/adding-a-service.md#results-behind-an-owner-action).
 - The vendored gateway provider-wire fixtures are re-vendored from
-  `daski-io/gateway` `66b522b0887175d4ab0bfc02b1864319163eb400`: every
-  lifecycle POST names `salesTax, deliverables`, and the full-only vector
-  `artifact.deliverables.accepted` is answered byte for byte.
+  `daski-io/gateway` `86a69f1432d280de36082149772ccad319c87593`: every
+  lifecycle POST names `salesTax, deliverables`, the full-only vector
+  `artifact.deliverables.accepted` is answered byte for byte, and the
+  fixtures' README documents the optional status reuse v1 header (no vector
+  changes for it).
 
 ### Changed
 
+- A screened service the active screening policy has no binding for no
+  longer stops the provider at boot. It registers and stays off sale on its
+  own until the policy names it: its quotes and intake answer
+  `503 service_unavailable` and its new work waits
+  (`screening policy has no binding for this service`), while every other
+  service keeps selling. The provider-wide admission gate leaves this
+  outage out, so `/health/ready` stays open for the others. A binding of
+  `null` counts as none. A missing screening extension or scope still stops
+  registration.
+  See [docs/adding-a-service.md](docs/adding-a-service.md#12-register-the-service).
 - Public free-skill errors on `POST /a2a/:serviceSlug` now show a working
   request. Agents calling a free skill by hand without a client library
   guess the request shape (an A2A 0.x method name, a skill id as the
@@ -80,12 +127,29 @@ All notable changes to this project will be documented here.
   and a `validFrom` in the future, and treats `validBefore` as informational.
   A destructive action's stage now lasts `min(24 h, retention)`, an action's
   result is kept for its retention, and an asset-query cursor lives its full
-  900 seconds, instead of shrinking toward those dates. Short-lived envelopes
+  900 seconds, instead of shrinking toward those dates. Request envelopes
   (requests, quotes, dispatches, wallet authorizations, grants, cursors) keep
-  their expiry. No wire, schema or configuration change.
+  their expiry; a status question may now be valid for up to 31 days under
+  status reuse v1, and its expiry is enforced the same way. No wire, schema or configuration change.
 
 ### Security
 
+- The CORS boundary's `origin rejected` warning logs the request path with
+  any run of 32 or more URL-safe characters replaced by `[redacted]`
+  (`loggablePath`), so a bearer link token a service carries in a path
+  never reaches the logs when a request with `Origin: null` or a foreign
+  origin is refused. Short identifiers stay readable.
+- `ws` moves from 8.21.0 to 8.23.1 (an override; the runtime reaches it
+  through viem): GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
+  unbounded automatic pong responses. The development tools' `cross-spawn`
+  moves to 7.1.2 (GHSA-ghv9-86vm-4v8m and two related Windows advisories) and
+  `minimatch` to 11.0.12 (GHSA-cf2h-pxjq-68xw and two related advisories).
+  `npm run security:audit` failed on all three. No source change.
+- The image installs Debian's fixes for PAM (CVE-2025-6020: `libpam0g`,
+  `libpam-modules`, `libpam-modules-bin` and `libpam-runtime`
+  1.5.2-6+deb12u3), zstd (CVE-2026-124851: `libzstd1` 1.5.4+dfsg2-5+deb12u1)
+  and zlib (CVE-2026-85091 and CVE-2026-27171: `zlib1g` 1:1.2.13.dfsg-1+deb12u1),
+  in the same `base` stage. No source, schema or configuration change.
 - The image installs Debian security updates the pinned Node base image
   predates: PCRE2 (`libpcre2-8-0` 10.42-1+deb12u2), Perl (`perl-base`
   5.36.0-7+deb12u4) and APT (`apt` and `libapt-pkg6.0` 2.6.2, including the

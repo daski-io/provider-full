@@ -313,6 +313,20 @@ Core links a new asset to the wallet-authorized payer. Do not accept an owner
 wallet in service input. For an existing asset, mutate it through a durable,
 authorized path and do not return a second provisioning block.
 
+Every artifact a paid order records counts toward its result, progress
+updates included. For a flat paid result schema the gateway merges the data
+of every artifact of the completed order and refuses the whole result when
+one artifact holds a key the schema does not declare, carries a part that is
+not data (a file or a bare name), or two artifacts disagree on a key. One
+progress artifact with a stray `state` field makes the order's result
+unreadable to the buyer. Put progress in `message`, or in artifacts whose
+keys the result schema declares and that never contradict the final ones.
+The tests enforce this: with the paid-artifact contract switched on
+(`test/setup.ts`, `src/core/engine/paidArtifactContract.ts`), result
+persistence refuses an artifact the gateway would refuse, under the skill's
+current or any retained contract. Production never checks it, because a
+refusal after the supplier finished would strand a paid order.
+
 ### Owner-only assets
 
 An existing asset's owner has one authority: `getCurrentAssetOwner(assetId)`
@@ -725,7 +739,10 @@ suite's coverage and add the risks your service introduces:
 - valid/invalid/free/paid quotes;
 - execute revalidation;
 - exact field bounds, including Unicode code-point boundaries;
-- artifacts and canonical, collision-safe asset identifiers;
+- artifacts and canonical, collision-safe asset identifiers, persisted
+  through core with the service registered (`registerService`), so the
+  paid-artifact contract knows the skill's paid result schemas and checks
+  every paid order's progress and final artifacts;
 - supplier success, rejection, retry, ambiguity, and reconciliation;
 - idempotency, repeated equivalent inputs, and concurrent attempts;
 - cancellation before and after each irreversible boundary;
@@ -758,7 +775,14 @@ Remove the dummy import and folder when you no longer need the reference.
 If the service requires a provider screening policy, implement it under
 `src/providerExtensions/<name>/`, outside both core and service code, then
 install it through `src/providerScreening.ts`. The service declares
-subjects/scopes; the extension declares policy/vendor.
+subjects/scopes; the extension declares policy/vendor. A screened service
+the active policy has no binding for (or a `null` one) still registers, so
+it can ship before its binding: it stays off sale on its own until the
+policy names it. Its quotes and intake answer `503 service_unavailable` and
+its new work waits (`screening policy has no binding for this service`),
+while the provider boots, every other service keeps selling and every
+order's reads, status and lifecycle calls keep answering. A missing
+extension or scope still stops registration.
 
 ## 13. Register the reviewed contracts
 
