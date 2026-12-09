@@ -219,7 +219,7 @@ export async function signedDispatchSnapshot(
     ? { taskId, dispatchHash, state: identity.state, resultHash: identity.resultHash, completedAt: identity.completedAt }
     : null;
   const memory = status
-    ? statusMemory(claim, { taskId, taskVersion: row.task_version, dispatchHash, state, operations, payload, keys })
+    ? statusMemory(claim, { taskId, taskVersion: row.task_version ?? null, dispatchHash, state, operations, payload, keys })
     : null;
   if (memory && status?.reuse) {
     const earlier = statusAnswers.recall(memory.key, memory.content);

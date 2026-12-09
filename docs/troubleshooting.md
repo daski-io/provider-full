@@ -450,11 +450,13 @@ claimed, and a free skill call answers JSON-RPC `-32113` with
 status, support, cancellation and action recovery keep answering
 meanwhile. Fix the failing invariant, which the `Readiness transitioned`
 log line names under `serviceInvariantFailures`, rather than bypassing it.
-`screening policy has no binding for this service` means the active
-screening policy does not name a screened service. That service alone is off
-sale (its quotes and intake answer `503 service_unavailable`); the other
-services keep selling and `/health/ready` stays open for them. Add its
-binding to the policy to put it on sale.
+A screened service the active screening policy does not name is an
+exception: it is off sale on its own (its quotes and intake answer
+`503 service_unavailable` and its new work waits), the other services keep
+selling, and it appears neither in `/health/ready` nor in the
+`Readiness transitioned` log. The boot log warns `Screening policy has no
+service binding; the service stays off sale` with its slug. Add its binding
+to the policy to put it on sale.
 
 ### Dispatch refused with `dispatch_rejected`
 
