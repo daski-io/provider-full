@@ -134,6 +134,13 @@ All notable changes to this project will be documented here.
 
 ### Security
 
+- The image installs Debian's 2026-12-09 fixes for util-linux (CVE-2026-53613,
+  high; CVE-2026-13595 and CVE-2026-27456: `bsdutils`, `libblkid1`,
+  `libmount1`, `libsmartcols1`, `libuuid1`, `mount`, `util-linux` and
+  `util-linux-extra` 2.38.1-5+deb12u4) and glibc (CVE-2026-136270, high;
+  CVE-2026-115819 and CVE-2026-121758: `libc6` and `libc-bin`
+  2.36-9+deb12u15), which the pinned Node base image predates, in the same
+  `base` stage. No source, schema or configuration change.
 - The CORS boundary's `origin rejected` warning logs the request path with
   any run of 32 or more URL-safe characters replaced by `[redacted]`
   (`loggablePath`), so a bearer link token a service carries in a path
