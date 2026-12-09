@@ -3,6 +3,7 @@ import type { Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { getServiceBySlug } from "../db/queries/services.js";
 import { getAdapter } from "../serviceRegistry/registry.js";
+import { serviceScreeningUnbound } from "../serviceRegistry/readiness.js";
 import { contractHandler } from "../serviceRegistry/retainedHandlers.js";
 import type { IntakeDetail } from "../serviceRegistry/types.js";
 import { canonicalHash } from "./canonical.js";
@@ -91,7 +92,10 @@ export async function describeIntake(args: {
     throw new QuoteRefusedError(409, "outcome_policy");
   }
   const service = await getServiceBySlug(outcome.serviceSlug);
-  if (!service?.is_active) throw new QuoteRefusedError(503, "service_unavailable");
+  // A screened service the policy does not name yet is off sale on its own.
+  if (!service?.is_active || serviceScreeningUnbound(outcome.serviceSlug)) {
+    throw new QuoteRefusedError(503, "service_unavailable");
+  }
   const version = headListingVersion(config, outcome);
   const handler = contractHandler(version.serviceSlug, version.skillId, version.contract);
   if (!handler) throw new QuoteRefusedError(503, "service_unavailable");

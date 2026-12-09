@@ -11,7 +11,7 @@ import { logInfo, logWarn } from "../logger.js";
 import { runModuleMigrations } from "./moduleMigrations.js";
 import { registerRetainedContracts } from "./retainedHandlers.js";
 import { assertRecoverableDeadlines, skillDeadlines } from "./deadlines.js";
-import { requireScreeningScopes } from "../screening/registry.js";
+import { hasScreeningBinding, requireScreeningScopes } from "../screening/registry.js";
 import {
   compileProviderSchema,
   providerRequestFieldErrors,
@@ -202,11 +202,11 @@ export async function registerService(module: ServiceModule): Promise<void> {
   registerRetainedContracts(module);
   if (module.screening) {
     const extension = requireScreeningScopes(module.screening.requiredScopes);
-    if (!Object.hasOwn(extension.policy.serviceBindings, manifest.slug)) {
-      // The service declares an outage until the policy names it
-      // (serviceInvariantFailures, readiness.ts): the provider boots and
-      // keeps answering reads, status and lifecycle calls meanwhile.
-      logWarn("Screening policy has no service binding; the service declares an outage", { slug: manifest.slug });
+    if (!hasScreeningBinding(extension.policy.serviceBindings, manifest.slug)) {
+      // The service stays off sale until the policy names it
+      // (serviceScreeningUnbound, readiness.ts); the provider boots and every
+      // other service keeps selling.
+      logWarn("Screening policy has no service binding; the service stays off sale", { slug: manifest.slug });
     }
   }
 

@@ -46,7 +46,9 @@ const {
   getAllServices,
   getAdapter,
 } = await import("../src/core/serviceRegistry/registry.js");
-const { SCREENING_UNBOUND, serviceInvariantFailures } = await import("../src/core/serviceRegistry/readiness.js");
+const { SCREENING_UNBOUND, serviceInvariantFailures, serviceScreeningUnbound } =
+  await import("../src/core/serviceRegistry/readiness.js");
+const { hasScreeningBinding } = await import("../src/core/screening/registry.js");
 
 let slugCounter = 0;
 const emptySchema = {
@@ -218,11 +220,22 @@ describe("serviceRegistry: in-process surface", () => {
 describe("serviceRegistry: screened services and the screening policy", () => {
   const screening = { requiredScopes: ["quote"], extractQuoteSubjects: () => ({ subjects: [] }) } as never;
 
-  it("registers a screened service the policy does not name, which then declares an outage", async () => {
+  it("registers a screened service the policy does not name, which then stays off sale on its own", async () => {
     const module = makeModule({ screening });
     await expect(registerService(module)).resolves.toBeUndefined();
     expect(getService(module.manifest.slug)).not.toBeNull();
     expect(await serviceInvariantFailures(module)).toEqual([SCREENING_UNBOUND]);
+    expect(serviceScreeningUnbound(module.manifest.slug)).toBe(true);
+    const unscreened = makeModule();
+    await registerService(unscreened);
+    expect(serviceScreeningUnbound(unscreened.manifest.slug)).toBe(false);
+    expect(serviceScreeningUnbound("not-installed")).toBe(false);
+  });
+
+  it("counts neither an inherited key nor a null binding as a binding", () => {
+    expect(hasScreeningBinding({ dummy: {} }, "dummy")).toBe(true);
+    expect(hasScreeningBinding({ dummy: null }, "dummy")).toBe(false);
+    expect(hasScreeningBinding({}, "constructor")).toBe(false);
   });
 
   it("declares no outage for a screened service the policy names", async () => {

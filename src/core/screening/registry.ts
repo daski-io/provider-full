@@ -21,6 +21,11 @@ export function getScreeningExtension(): ScreeningProviderExtension | null {
   return installed;
 }
 
+/** Whether the policy's bindings name `slug` with a binding: never an inherited key, never null. */
+export function hasScreeningBinding(bindings: Readonly<Record<string, unknown>>, slug: string): boolean {
+  return Object.hasOwn(bindings, slug) && bindings[slug] != null;
+}
+
 export function requireScreeningScopes(scopes: readonly string[]): ScreeningProviderExtension {
   const extension = installed;
   if (!extension) throw new Error("Required screening extension is not installed");

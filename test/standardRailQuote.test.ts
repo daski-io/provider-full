@@ -26,6 +26,8 @@ vi.setConfig({ testTimeout: 30_000 });
 const h = vi.hoisted(() => ({
   pool: null as pg.Pool | null,
   adapter: null as unknown as FulfillmentAdapter,
+  // When set, the fixture service is installed as a screened service.
+  screened: false,
 }));
 vi.mock("../src/core/db/pool.js", () => ({
   pool: {
@@ -35,7 +37,7 @@ vi.mock("../src/core/db/pool.js", () => ({
 }));
 vi.mock("../src/core/serviceRegistry/registry.js", () => ({
   getAdapter: () => h.adapter,
-  getService: () => null,
+  getService: (slug: string) => (h.screened ? { manifest: { slug }, screening: { requiredScopes: ["quote"] } } : null),
   getAllServices: () => [],
 }));
 
@@ -84,6 +86,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   h.adapter = syntheticAdapter();
+  h.screened = false;
   // A disposable reset: a provider quote is otherwise kept for its whole
   // first-dispatch window (core migration 016).
   const client = await database.pool.connect();
@@ -341,6 +344,32 @@ describe("service availability and capacity stop new quotes", () => {
     const result = await postQuote(await quoteEnvelope());
     expect(result.body).toEqual({ error: "quote_unavailable", reason: "service_unavailable" });
     expect(h.adapter.quote).not.toHaveBeenCalled();
+  });
+
+  it("refuses quotes and intake for a screened service the screening policy does not name yet", async () => {
+    // The test policy (test/setup.ts) binds only the dummy service, not this fixture service.
+    h.screened = true;
+    const quote = await postQuote(await quoteEnvelope());
+    expect([quote.status, quote.body]).toEqual([503, { error: "quote_unavailable", reason: "service_unavailable" }]);
+    const intake = vi.fn();
+    h.adapter = syntheticAdapter({ intake });
+    const body = { item: "widget" };
+    const issuedAt = now();
+    const refused = await postQuote(await signGatewayEnvelope({
+      artifactType: "ProviderIntakeRequestV1", environment: ENVIRONMENT, chainId: CHAIN_ID,
+      audience: PROVIDER_AUDIENCE, signerKeyId: "gateway-dispatch", privateKey: gatewayKey,
+      issuedAt, validBefore: issuedAt + 60,
+      payload: {
+        outcomeId: fixedOutcome.outcomeId, listingManifestHash: fixedOutcome.listingManifestHash,
+        requestHash: canonicalHash(body), request: body,
+      },
+    }));
+    expect(refused.status).toBe(503);
+    expect(intake).not.toHaveBeenCalled();
+    expect(h.adapter.quote).not.toHaveBeenCalled();
+    // Unscreened, the same service sells.
+    h.screened = false;
+    expect((await postQuote(await quoteEnvelope())).status).toBe(200);
   });
 
   it("refuses new quotes in-process while this process takes no new sales (C05)", async () => {

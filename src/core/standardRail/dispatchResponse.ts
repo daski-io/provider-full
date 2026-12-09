@@ -1,4 +1,4 @@
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { pool } from "../db/pool.js";
 import { canonicalHash } from "./canonical.js";
@@ -58,6 +58,8 @@ interface SnapshotRow extends FrozenTerminalColumns {
   operations_revision: string;
   operations_projection: unknown;
   status: string | null;
+  /** The task's write version; null before the claim has a task. */
+  task_version: string | null;
   observed_at: string;
 }
 
@@ -68,7 +70,7 @@ const SNAPSHOT_SQL = `
   SELECT c.dispatch_hash,c.transaction_id,t.standard_listing_manifest_hash AS listing_manifest_hash,
          c.state AS claim_state,
          c.operations_revision::text AS operations_revision,c.operations_projection,
-         t.status,${FROZEN_TERMINAL_COLUMNS},
+         t.status,t.version::text AS task_version,${FROZEN_TERMINAL_COLUMNS},
          floor(extract(epoch FROM now()))::bigint::text AS observed_at
     FROM standard_dispatch_claims c
     LEFT JOIN transactions t ON t.id=c.transaction_id AND t.standard_order_id=c.order_id
@@ -113,11 +115,30 @@ export function forgetStatusAnswers(): void {
   statusAnswers.clear();
 }
 
+// The address of each signing key, derived once: a status read compares the
+// signers of the answer it would sign without deriving them again. Bounded by
+// the keys this deployment holds (the current one and its retained ones).
+const signerAddresses = new Map<Hex, Address>();
+
+function signerAddress(privateKey: Hex): Address {
+  let address = signerAddresses.get(privateKey);
+  if (!address) {
+    address = privateKeyToAccount(privateKey).address;
+    signerAddresses.set(privateKey, address);
+  }
+  return address;
+}
+
 /**
  * Where an order's status answer is remembered, and what it says apart from
  * the time of the read: `operations.observedAt` is the only value the read
  * itself stamps (the database clock); state, the operations revision and
- * projection and the terminal identity are stored. The keys that sign the
+ * projection and the terminal identity are stored. The task's write version
+ * counts too: it moves on every state change, so a state that returns to an
+ * earlier value is a different answer. Without it, a change this path never
+ * read (an answer the lifecycle or dispatch path signed, or another process)
+ * would let the status path repeat an answer older than one the gateway
+ * already holds, which the gateway then ignores. The keys that sign the
  * answer count too, by their addresses, so an answer signed with another key
  * is never reused.
  */
@@ -125,6 +146,7 @@ function statusMemory(
   claim: { gatewayAudience: string; orderId: string },
   answer: {
     taskId: string;
+    taskVersion: string | null;
     dispatchHash: Hex;
     state: DispatchResponseState;
     operations: OrderOperations;
@@ -137,14 +159,12 @@ function statusMemory(
     key: JSON.stringify([claim.gatewayAudience, claim.orderId, answer.dispatchHash]),
     content: canonicalHash({
       taskId: answer.taskId,
+      taskVersion: answer.taskVersion,
       dispatchHash: answer.dispatchHash,
       state: answer.state,
       operations: observed,
       terminal: answer.payload,
-      signers: [
-        privateKeyToAccount(answer.keys.authorityPrivateKey).address,
-        privateKeyToAccount(answer.keys.terminalPrivateKey).address,
-      ],
+      signers: [signerAddress(answer.keys.authorityPrivateKey), signerAddress(answer.keys.terminalPrivateKey)],
     }),
   };
 }
@@ -198,7 +218,9 @@ export async function signedDispatchSnapshot(
   const payload = identity
     ? { taskId, dispatchHash, state: identity.state, resultHash: identity.resultHash, completedAt: identity.completedAt }
     : null;
-  const memory = status ? statusMemory(claim, { taskId, dispatchHash, state, operations, payload, keys }) : null;
+  const memory = status
+    ? statusMemory(claim, { taskId, taskVersion: row.task_version, dispatchHash, state, operations, payload, keys })
+    : null;
   if (memory && status?.reuse) {
     const earlier = statusAnswers.recall(memory.key, memory.content);
     // The content hash covers the terminal payload, so a remembered terminal

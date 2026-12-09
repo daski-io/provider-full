@@ -740,8 +740,9 @@ suite's coverage and add the risks your service introduces:
 - execute revalidation;
 - exact field bounds, including Unicode code-point boundaries;
 - artifacts and canonical, collision-safe asset identifiers, persisted
-  through core so the paid-artifact contract checks every paid order's
-  progress and final artifacts;
+  through core with the service registered (`registerService`), so the
+  paid-artifact contract knows the skill's paid result schemas and checks
+  every paid order's progress and final artifacts;
 - supplier success, rejection, retry, ambiguity, and reconciliation;
 - idempotency, repeated equivalent inputs, and concurrent attempts;
 - cancellation before and after each irreversible boundary;
@@ -775,12 +776,13 @@ If the service requires a provider screening policy, implement it under
 `src/providerExtensions/<name>/`, outside both core and service code, then
 install it through `src/providerScreening.ts`. The service declares
 subjects/scopes; the extension declares policy/vendor. A screened service
-the active policy has no binding for still registers, so it can ship before
-its binding: it declares an outage (`screening policy has no binding for
-this service`) until the policy names it. Meanwhile the provider boots and
-keeps answering reads, status and lifecycle calls, and new sales stop with
-`service_invariant` while that service is active; deactivate it to let the
-others sell. A missing extension or scope still stops registration.
+the active policy has no binding for (or a `null` one) still registers, so
+it can ship before its binding: it stays off sale on its own until the
+policy names it. Its quotes and intake answer `503 service_unavailable` and
+its new work waits (`screening policy has no binding for this service`),
+while the provider boots, every other service keeps selling and every
+order's reads, status and lifecycle calls keep answering. A missing
+extension or scope still stops registration.
 
 ## 13. Register the reviewed contracts
 

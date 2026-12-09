@@ -36,13 +36,15 @@ const DAY = 86_400;
 
 interface ScriptedOrder {
   status: string;
+  /** The task's write version, which every state change moves. */
+  version: number;
   revision: number;
   projection: Record<string, unknown>;
   terminal: { state: string; completedAt: Date; resultHash: Buffer } | null;
 }
 
 const pending = (): ScriptedOrder => ({
-  status: "working", revision: 0, projection: { fulfillment: null, support: null, recovery: null }, terminal: null,
+  status: "working", version: 1, revision: 0, projection: { fulfillment: null, support: null, recovery: null }, terminal: null,
 });
 
 const h = vi.hoisted(() => ({
@@ -69,7 +71,7 @@ vi.mock("../src/core/db/pool.js", () => ({
           dispatch_hash: Buffer.from("99".repeat(32), "hex"), transaction_id: "task-115",
           listing_manifest_hash: Buffer.from("33".repeat(32), "hex"), claim_state: order.status,
           operations_revision: String(order.revision), operations_projection: order.projection,
-          status: order.status, frozen_state: order.terminal?.state ?? null,
+          status: order.status, task_version: String(order.version), frozen_state: order.terminal?.state ?? null,
           frozen_completed_at: order.terminal?.completedAt ?? null,
           frozen_result_hash: order.terminal?.resultHash ?? null,
           frozen_isolated: null, observed_at: String(1_800_000_000 + h.reads * 10),
@@ -235,8 +237,9 @@ describe("status questions under status reuse v1", () => {
   });
 
   it("keeps every other check of the question", async () => {
-    // Expired, issued too far ahead, and a payload window that differs from the envelope's.
+    // Expired, issued too far ahead, valid before it was issued, and a payload window that differs from the envelope's.
     expect((await poll(await question({ issuedAt: -DAY, validBefore: 0 }))).status).toBe(400);
+    expect((await poll(await question({ issuedAt: 20, validBefore: 10 }))).status).toBe(400);
     expect((await poll(await question({ issuedAt: 31, validBefore: DAY }))).status).toBe(400);
     expect((await poll(await question({ validBefore: DAY }, { validBefore: NOW + DAY + 1 }))).status).toBe(400);
     // Signed by a key no gateway uses.
@@ -291,6 +294,27 @@ describe("answers reused under status reuse v1", () => {
     await expectSigned(answer);
     expect((await poll(await longLived())).text).toBe(changedOperations.text);
     expect(h.signatures).toHaveLength(3);
+  });
+
+  it("signs afresh when the state changed and changed back between two status reads", async () => {
+    // A status read signs input-required and remembers it.
+    h.order.status = "input-required";
+    const first = await poll(await longLived());
+    expect(h.signatures).toHaveLength(1);
+    // Buyer input moves the task to working (the lifecycle path answers the
+    // gateway with that, at a later observation), and the service asks for
+    // more input before the next poll: the state is input-required again.
+    h.order.version += 2;
+    const again = await poll(await longLived());
+    expect(h.signatures).toHaveLength(2);
+    expect(again.text).not.toBe(first.text);
+    const answer = JSON.parse(again.text) as Answer;
+    expect(answer.state).toBe("input-required");
+    expect(answer.operations.observedAt).toBeGreaterThan((JSON.parse(first.text) as Answer).operations.observedAt);
+    await expectSigned(answer);
+    // Unchanged from then on, it is reused again.
+    expect((await poll(await longLived())).text).toBe(again.text);
+    expect(h.signatures).toHaveLength(2);
   });
 
   it("does not return an earlier answer after the order changed back", async () => {

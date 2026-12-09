@@ -451,8 +451,10 @@ status, support, cancellation and action recovery keep answering
 meanwhile. Fix the failing invariant, which the `Readiness transitioned`
 log line names under `serviceInvariantFailures`, rather than bypassing it.
 `screening policy has no binding for this service` means the active
-screening policy does not name a screened service: add its binding to the
-policy, or deactivate the service until it has one.
+screening policy does not name a screened service. That service alone is off
+sale (its quotes and intake answer `503 service_unavailable`); the other
+services keep selling and `/health/ready` stays open for them. Add its
+binding to the policy to put it on sale.
 
 ### Dispatch refused with `dispatch_rejected`
 

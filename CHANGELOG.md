@@ -14,9 +14,12 @@ All notable changes to this project will be documented here.
   schema does not declare, a part that is not data, or two disagree on a key,
   so one progress artifact with a stray field makes a completed order
   unreadable. The check runs under the skill's current and every retained
-  contract, and `test/setup.ts` switches it on for every test file, so a
-  service's tests fail on the first artifact the gateway would refuse.
-  Production never switches it on and records results unchanged. The
+  contract, and `test/setup.ts` switches it on for every test file. It knows
+  a skill's paid result schemas once its service is registered
+  (`registerService`) in the test, so a service's tests that register it
+  fail on the first artifact the gateway would refuse; tests that persist
+  results without registering a service are not checked. Production never
+  switches it on and records results unchanged. The
   gateway's fixed allowances for a few named artifacts of earlier paid
   handlers are left out, so the check is stricter there. See
   [docs/adding-a-service.md](docs/adding-a-service.md#5-implement-fulfillment).
@@ -25,14 +28,17 @@ All notable changes to this project will be documented here.
   valid for up to 31 days and issued up to 31 days ago (every other check is
   unchanged). For a question with more than 120 seconds left, while an
   order's answer is unchanged apart from `operations.observedAt`, the provider
-  returns the answer it signed earlier, byte for byte, instead of signing
-  again. A gateway that knows the header signs one 30-day question per order
+  may return the answer it signed earlier, byte for byte, instead of signing
+  again. "Unchanged" includes the task's write version, which every state
+  change moves, so a state that changed and changed back between two status
+  reads is signed afresh and never repeated older than an answer the
+  lifecycle or dispatch path gave the gateway meanwhile. A gateway that knows the header signs one 30-day question per order
   instead of one per poll, so an unchanged open order costs neither side a
   signature every ten seconds. A gateway without it keeps its 60-second
   questions, which are always answered with a fresh signature, so every
   combination of old and new gateway and provider keeps working. Only each
-  order's stamp and signatures are kept, in process memory, for at most
-  10,000 orders; a restart signs once more. No schema, migration or
+  order's stamp and signatures are kept, in each process's memory, for at
+  most 10,000 orders; each process, and each restart, signs once more. No schema, migration or
   configuration change. See
   [docs/protocol-cheatsheet.md](docs/protocol-cheatsheet.md#status-reuse-v1).
 - Order deliverables. A service whose result is partly behind an owner action
@@ -60,12 +66,14 @@ All notable changes to this project will be documented here.
 ### Changed
 
 - A screened service the active screening policy has no binding for no
-  longer stops the provider at boot. It registers and declares an outage
-  (`screening policy has no binding for this service`) until the policy
-  names it: its new work waits, new sales stop with `service_invariant`
-  while it is active, and the provider keeps answering reads, status and
-  lifecycle calls for every order. Deactivating it lets the other services
-  sell. A missing screening extension or scope still stops registration.
+  longer stops the provider at boot. It registers and stays off sale on its
+  own until the policy names it: its quotes and intake answer
+  `503 service_unavailable` and its new work waits
+  (`screening policy has no binding for this service`), while every other
+  service keeps selling. The provider-wide admission gate leaves this
+  outage out, so `/health/ready` stays open for the others. A binding of
+  `null` counts as none. A missing screening extension or scope still stops
+  registration.
   See [docs/adding-a-service.md](docs/adding-a-service.md#12-register-the-service).
 - Public free-skill errors on `POST /a2a/:serviceSlug` now show a working
   request. Agents calling a free skill by hand without a client library
@@ -119,9 +127,10 @@ All notable changes to this project will be documented here.
   and a `validFrom` in the future, and treats `validBefore` as informational.
   A destructive action's stage now lasts `min(24 h, retention)`, an action's
   result is kept for its retention, and an asset-query cursor lives its full
-  900 seconds, instead of shrinking toward those dates. Short-lived envelopes
+  900 seconds, instead of shrinking toward those dates. Request envelopes
   (requests, quotes, dispatches, wallet authorizations, grants, cursors) keep
-  their expiry. No wire, schema or configuration change.
+  their expiry; a status question may now be valid for up to 31 days under
+  status reuse v1, and its expiry is enforced the same way. No wire, schema or configuration change.
 
 ### Security
 
