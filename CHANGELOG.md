@@ -6,6 +6,21 @@ All notable changes to this project will be documented here.
 
 ### Added
 
+- Status reuse v1 on `POST /standard-rail/dispatch/status`. Every 200 answer
+  carries `daski-status-reuse: 1`, and the provider accepts a status question
+  valid for up to 31 days and issued up to 31 days ago (every other check is
+  unchanged). For a question with more than 120 seconds left, while an
+  order's answer is unchanged apart from `operations.observedAt`, the provider
+  returns the answer it signed earlier, byte for byte, instead of signing
+  again. A gateway that knows the header signs one 30-day question per order
+  instead of one per poll, so an unchanged open order costs neither side a
+  signature every ten seconds. A gateway without it keeps its 60-second
+  questions, which are always answered with a fresh signature, so every
+  combination of old and new gateway and provider keeps working. Only each
+  order's stamp and signatures are kept, in process memory, for at most
+  10,000 orders; a restart signs once more. No schema, migration or
+  configuration change. See
+  [docs/protocol-cheatsheet.md](docs/protocol-cheatsheet.md#status-reuse-v1).
 - Order deliverables. A service whose result is partly behind an owner action
   on the asset an order created (an API key, a document) declares it with the
   optional `fulfillment.orderDeliverables` facet. On the artifact read of a

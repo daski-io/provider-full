@@ -35,7 +35,9 @@ export type OrderOperations = z.infer<typeof operationsSchema>;
 /**
  * One fresh operations observation for a signed answer: the stored semantic
  * projection and revision, observed at the database time of this read. It is
- * never cached; every answer stamps and signs its own observation.
+ * never cached; every answer stamps and signs its own observation, except
+ * that a long-lived status query may be answered with the order's earlier
+ * signed answer while nothing but `observedAt` changed (statusReuse.ts).
  */
 export function observeOperations(row: {
   revision: string | number;

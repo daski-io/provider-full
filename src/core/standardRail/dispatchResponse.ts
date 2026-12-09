@@ -6,6 +6,7 @@ import type { ProviderStandardRailConfig } from "./config.js";
 import { listingVersion } from "./listingVersions.js";
 import { observeOperations, type OrderOperations } from "./operations.js";
 import { orderSigningKeys, type OrderSigningKeys } from "./signingKeys.js";
+import { StatusAnswerMemory } from "./statusReuse.js";
 import {
   FROZEN_TERMINAL_COLUMNS,
   publicTerminalIdentity,
@@ -101,13 +102,74 @@ export async function orderKeys(
 }
 
 /**
+ * The status path's memory of each order's last signed answer (status reuse
+ * v1, statusReuse.ts), keyed by gateway audience, order and dispatch hash.
+ * The dispatch path neither reads nor writes it.
+ */
+const statusAnswers = new StatusAnswerMemory();
+
+/** Forget every remembered status answer, as a restart does. */
+export function forgetStatusAnswers(): void {
+  statusAnswers.clear();
+}
+
+/**
+ * Where an order's status answer is remembered, and what it says apart from
+ * the time of the read: `operations.observedAt` is the only value the read
+ * itself stamps (the database clock); state, the operations revision and
+ * projection and the terminal identity are stored. The keys that sign the
+ * answer count too, by their addresses, so an answer signed with another key
+ * is never reused.
+ */
+function statusMemory(
+  claim: { gatewayAudience: string; orderId: string },
+  answer: {
+    taskId: string;
+    dispatchHash: Hex;
+    state: DispatchResponseState;
+    operations: OrderOperations;
+    payload: TerminalAttestationV1["payload"] | null;
+    keys: OrderSigningKeys;
+  },
+): { key: string; content: Hex } {
+  const { observedAt: _observedAt, ...observed } = answer.operations;
+  return {
+    key: JSON.stringify([claim.gatewayAudience, claim.orderId, answer.dispatchHash]),
+    content: canonicalHash({
+      taskId: answer.taskId,
+      dispatchHash: answer.dispatchHash,
+      state: answer.state,
+      operations: observed,
+      terminal: answer.payload,
+      signers: [
+        privateKeyToAccount(answer.keys.authorityPrivateKey).address,
+        privateKeyToAccount(answer.keys.terminalPrivateKey).address,
+      ],
+    }),
+  };
+}
+
+/**
+ * How a status read uses earlier answers. Every status read remembers the
+ * answer it signs; with `reuse`, given only for a long-lived question, it
+ * returns the order's last signed answer instead of signing when the new read
+ * differs from it only in `operations.observedAt`: the fresh read with the
+ * earlier observedAt and signatures, which is that answer byte for byte.
+ */
+export interface StatusAnswerReuse {
+  reuse: boolean;
+}
+
+/**
  * Build and sign the current answer for one admitted claim. The read writes
  * nothing, calls no product and replays no history for a pending task; each
- * call stamps the database time as `observedAt` and signs that observation.
+ * call stamps the database time as `observedAt` and signs that observation,
+ * unless `status.reuse` finds that same answer already signed.
  */
 export async function signedDispatchSnapshot(
   config: ProviderStandardRailConfig,
   claim: { gatewayAudience: string; orderId: string; dispatchHash: Hex },
+  status?: StatusAnswerReuse,
 ): Promise<DispatchSnapshotV1> {
   const row = (await pool.query<SnapshotRow>(SNAPSHOT_SQL, [claim.gatewayAudience, claim.orderId])).rows[0];
   if (!row?.transaction_id || `0x${row.dispatch_hash.toString("hex")}` !== claim.dispatchHash) {
@@ -133,20 +195,43 @@ export async function signedDispatchSnapshot(
     projection: row.operations_projection,
     observedAt: row.observed_at,
   });
+  const payload = identity
+    ? { taskId, dispatchHash, state: identity.state, resultHash: identity.resultHash, completedAt: identity.completedAt }
+    : null;
+  const memory = status ? statusMemory(claim, { taskId, dispatchHash, state, operations, payload, keys }) : null;
+  if (memory && status?.reuse) {
+    const earlier = statusAnswers.recall(memory.key, memory.content);
+    // The content hash covers the terminal payload, so a remembered terminal
+    // signature is there exactly when this read is terminal.
+    if (earlier && (payload === null) === (earlier.terminalSignature === null)) {
+      return snapshot(
+        { taskId, dispatchHash, state, operations: { ...operations, observedAt: earlier.observedAt } },
+        payload, earlier.signature, earlier.terminalSignature,
+      );
+    }
+  }
   const signature = await sign(
     keys.authorityPrivateKey,
     canonicalHash({ taskId, dispatchHash, state, operations }),
   );
-  if (!identity) return { taskId, dispatchHash, signature, state, operations };
-  const payload = {
-    taskId, dispatchHash, state: identity.state,
-    resultHash: identity.resultHash, completedAt: identity.completedAt,
-  };
-  return {
-    taskId, dispatchHash, signature, state, operations,
-    terminalAttestation: {
-      payload,
-      signature: await sign(keys.terminalPrivateKey, canonicalHash(payload)),
-    },
-  };
+  const terminalSignature = payload ? await sign(keys.terminalPrivateKey, canonicalHash(payload)) : null;
+  if (memory) {
+    statusAnswers.remember(memory.key, {
+      content: memory.content, observedAt: operations.observedAt, signature, terminalSignature,
+    });
+  }
+  return snapshot({ taskId, dispatchHash, state, operations }, payload, signature, terminalSignature);
+}
+
+/** One answer, its keys always in this order, so a rebuilt answer has the bytes of the one signed. */
+function snapshot(
+  answer: { taskId: string; dispatchHash: Hex; state: DispatchResponseState; operations: OrderOperations },
+  payload: TerminalAttestationV1["payload"] | null,
+  signature: Hex,
+  terminalSignature: Hex | null,
+): DispatchSnapshotV1 {
+  const { taskId, dispatchHash, state, operations } = answer;
+  return payload && terminalSignature
+    ? { taskId, dispatchHash, signature, state, operations, terminalAttestation: { payload, signature: terminalSignature } }
+    : { taskId, dispatchHash, signature, state, operations };
 }
