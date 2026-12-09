@@ -450,6 +450,9 @@ claimed, and a free skill call answers JSON-RPC `-32113` with
 status, support, cancellation and action recovery keep answering
 meanwhile. Fix the failing invariant, which the `Readiness transitioned`
 log line names under `serviceInvariantFailures`, rather than bypassing it.
+`screening policy has no binding for this service` means the active
+screening policy does not name a screened service: add its binding to the
+policy, or deactivate the service until it has one.
 
 ### Dispatch refused with `dispatch_rejected`
 

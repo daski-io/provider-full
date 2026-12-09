@@ -2,6 +2,9 @@ import { getScreeningExtension } from "../screening/registry.js";
 import { getService } from "./registry.js";
 import type { ServiceModule } from "./types.js";
 
+/** The outage of a screened service the active screening policy does not name. */
+export const SCREENING_UNBOUND = "screening policy has no binding for this service";
+
 /** Evaluate only the invariants owned by one service and its screening facet. */
 export async function serviceInvariantFailures(
   module: ServiceModule,
@@ -17,6 +20,11 @@ export async function serviceInvariantFailures(
     const missing = scopes.filter((scope) => !extension.scopes.includes(scope));
     if (missing.length > 0) {
       reasons.push(`screening scopes unavailable: ${missing.join(", ")}`);
+    }
+    // A new service can ship before the screening policy that names it: until
+    // then it declares an outage instead of stopping the provider at boot.
+    if (!Object.hasOwn(extension.policy.serviceBindings, module.manifest.slug)) {
+      reasons.push(SCREENING_UNBOUND);
     }
     reasons.push(...await extension.readiness?.checkInvariants?.() ?? []);
     return reasons;

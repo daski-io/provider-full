@@ -46,6 +46,7 @@ const {
   getAllServices,
   getAdapter,
 } = await import("../src/core/serviceRegistry/registry.js");
+const { SCREENING_UNBOUND, serviceInvariantFailures } = await import("../src/core/serviceRegistry/readiness.js");
 
 let slugCounter = 0;
 const emptySchema = {
@@ -211,6 +212,32 @@ describe("serviceRegistry: in-process surface", () => {
     });
     await expect(registerService(module)).rejects.toThrow(/retained contract is malformed/);
     expect(upsertServiceMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("serviceRegistry: screened services and the screening policy", () => {
+  const screening = { requiredScopes: ["quote"], extractQuoteSubjects: () => ({ subjects: [] }) } as never;
+
+  it("registers a screened service the policy does not name, which then declares an outage", async () => {
+    const module = makeModule({ screening });
+    await expect(registerService(module)).resolves.toBeUndefined();
+    expect(getService(module.manifest.slug)).not.toBeNull();
+    expect(await serviceInvariantFailures(module)).toEqual([SCREENING_UNBOUND]);
+  });
+
+  it("declares no outage for a screened service the policy names", async () => {
+    const module = makeModule({ screening, manifest: { ...makeModule().manifest, slug: "dummy" } });
+    expect(await serviceInvariantFailures(module)).toEqual([]);
+  });
+
+  it("still refuses a screened service whose scopes the extension lacks", async () => {
+    const module = makeModule({ screening: { ...screening as object, requiredScopes: ["unknown-scope"] } as never });
+    await expect(registerService(module)).rejects.toThrow(/missing required scope/);
+  });
+
+  it("never reads an inherited key as a binding", async () => {
+    const module = makeModule({ screening, manifest: { ...makeModule().manifest, slug: "constructor" } });
+    expect(await serviceInvariantFailures(module)).toEqual([SCREENING_UNBOUND]);
   });
 });
 

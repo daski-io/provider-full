@@ -59,6 +59,14 @@ All notable changes to this project will be documented here.
 
 ### Changed
 
+- A screened service the active screening policy has no binding for no
+  longer stops the provider at boot. It registers and declares an outage
+  (`screening policy has no binding for this service`) until the policy
+  names it: its new work waits, new sales stop with `service_invariant`
+  while it is active, and the provider keeps answering reads, status and
+  lifecycle calls for every order. Deactivating it lets the other services
+  sell. A missing screening extension or scope still stops registration.
+  See [docs/adding-a-service.md](docs/adding-a-service.md#12-register-the-service).
 - Public free-skill errors on `POST /a2a/:serviceSlug` now show a working
   request. Agents calling a free skill by hand without a client library
   guess the request shape (an A2A 0.x method name, a skill id as the

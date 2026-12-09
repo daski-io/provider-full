@@ -7,7 +7,7 @@ import { upsertSkill } from "../db/queries/skills.js";
 import { validatePricing } from "../pricing/index.js";
 import { isFree } from "../pricing/index.js";
 import { config } from "../config.js";
-import { logInfo } from "../logger.js";
+import { logInfo, logWarn } from "../logger.js";
 import { runModuleMigrations } from "./moduleMigrations.js";
 import { registerRetainedContracts } from "./retainedHandlers.js";
 import { assertRecoverableDeadlines, skillDeadlines } from "./deadlines.js";
@@ -202,8 +202,11 @@ export async function registerService(module: ServiceModule): Promise<void> {
   registerRetainedContracts(module);
   if (module.screening) {
     const extension = requireScreeningScopes(module.screening.requiredScopes);
-    if (!extension.policy.serviceBindings[manifest.slug]) {
-      throw new Error(`Screening policy has no service binding for ${manifest.slug}`);
+    if (!Object.hasOwn(extension.policy.serviceBindings, manifest.slug)) {
+      // The service declares an outage until the policy names it
+      // (serviceInvariantFailures, readiness.ts): the provider boots and
+      // keeps answering reads, status and lifecycle calls meanwhile.
+      logWarn("Screening policy has no service binding; the service declares an outage", { slug: manifest.slug });
     }
   }
 

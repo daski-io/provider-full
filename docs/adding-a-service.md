@@ -774,7 +774,13 @@ Remove the dummy import and folder when you no longer need the reference.
 If the service requires a provider screening policy, implement it under
 `src/providerExtensions/<name>/`, outside both core and service code, then
 install it through `src/providerScreening.ts`. The service declares
-subjects/scopes; the extension declares policy/vendor.
+subjects/scopes; the extension declares policy/vendor. A screened service
+the active policy has no binding for still registers, so it can ship before
+its binding: it declares an outage (`screening policy has no binding for
+this service`) until the policy names it. Meanwhile the provider boots and
+keeps answering reads, status and lifecycle calls, and new sales stop with
+`service_invariant` while that service is active; deactivate it to let the
+others sell. A missing extension or scope still stops registration.
 
 ## 13. Register the reviewed contracts
 
