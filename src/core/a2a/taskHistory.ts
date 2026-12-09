@@ -1,6 +1,7 @@
 import { pool } from "../db/pool.js";
 import type { Queryable } from "../db/queryable.js";
 import type { TransactionRow } from "../db/queries/transactions.js";
+import type { AdapterArtifact } from "../serviceRegistry/adapterTypes.js";
 import { decryptCustomerEvent, listEvents } from "../events/emitter.js";
 import { roleToProtoJson, stateToProtoJson, type InternalRole } from "./parts.js";
 import type { A2AArtifact, A2ATask, Part } from "./responseTypes.js";
@@ -132,6 +133,22 @@ export function buildA2ATaskResponse(
     },
     ...(artifacts.length > 0 && { artifacts: artifacts.map(artifactToA2A) }),
   };
+}
+
+/**
+ * The completed task an artifact read would build for these service
+ * artifacts, before they are stored: the paid-artifact contract's view of
+ * what the gateway receives (engine/paidArtifactContract.ts).
+ */
+export function completedTaskView(taskId: string, artifacts: readonly AdapterArtifact[]): A2ATask {
+  return buildA2ATaskResponse({ id: taskId, status: "completed" }, [], artifacts.map((artifact, index) => ({
+    id: `${taskId}:${index}`,
+    name: artifact.name,
+    mime_type: artifact.mimeType ?? "application/json",
+    url: artifact.url ?? null,
+    data: artifact.data ?? null,
+    access_action: artifact.accessAction ?? null,
+  })));
 }
 
 /**

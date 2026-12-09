@@ -6,6 +6,20 @@ All notable changes to this project will be documented here.
 
 ### Added
 
+- The paid-artifact contract, enforced in tests. Result persistence checks a
+  paid order's committed artifacts plus the new ones against the gateway's
+  projection of a paid result (`src/core/standardRail/gatewayResultProjection.ts`,
+  mirrored from the gateway): the gateway merges every artifact of a completed
+  order and refuses the whole result when one holds a key the paid result
+  schema does not declare, a part that is not data, or two disagree on a key,
+  so one progress artifact with a stray field makes a completed order
+  unreadable. The check runs under the skill's current and every retained
+  contract, and `test/setup.ts` switches it on for every test file, so a
+  service's tests fail on the first artifact the gateway would refuse.
+  Production never switches it on and records results unchanged. The
+  gateway's fixed allowances for a few named artifacts of earlier paid
+  handlers are left out, so the check is stricter there. See
+  [docs/adding-a-service.md](docs/adding-a-service.md#5-implement-fulfillment).
 - Status reuse v1 on `POST /standard-rail/dispatch/status`. Every 200 answer
   carries `daski-status-reuse: 1`, and the provider accepts a status question
   valid for up to 31 days and issued up to 31 days ago (every other check is

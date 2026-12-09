@@ -55,6 +55,17 @@ export function registeredExecutableHashes(): Set<Hex> {
     module.all.map((entry) => entry.executableDefinitionHash)));
 }
 
+/**
+ * Every result schema a skill's paid orders may carry across the registered
+ * services: its current contract and each retained one, when payment is
+ * required. A skill id two services share yields both services' schemas.
+ */
+export function paidResultSchemas(skillId: string): Record<string, unknown>[] {
+  return [...MODULES.values()].flatMap((module) => module.all
+    .filter((entry) => entry.skillId === skillId && entry.execution.paymentRequired === true)
+    .map((entry) => entry.execution.resultSchema as Record<string, unknown>));
+}
+
 export function hasRetainedContracts(serviceSlug: string, skillId: string): boolean {
   return MODULES.get(serviceSlug)?.retainedSkills.has(skillId) ?? false;
 }

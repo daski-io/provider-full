@@ -9,6 +9,9 @@ import { inTransaction, type Queryable } from "../db/queryable.js";
 import { recordMandatoryAudit } from "../events/emitter.js";
 import type { AdapterResult } from "../serviceRegistry/types.js";
 import { storeAsset } from "./assetManager.js";
+import { checkPaidArtifacts } from "./paidArtifactContract.js";
+import { completedTaskView } from "../a2a/taskHistory.js";
+import { paidResultSchemas } from "../serviceRegistry/retainedHandlers.js";
 import { storeScreeningAssetProfile } from "../screening/registry.js";
 import { taskEvents } from "./events.js";
 import { canTransition } from "./stateMachine.js";
@@ -176,7 +179,14 @@ export async function persistAdapterResultUnderFence(
   ) {
     current = await applyTaskTransition(db, current, "working", {}, deferred);
   }
+  // A no-op in production; under test it refuses artifacts the gateway would not serve.
+  const skillId = current.skill_id;
+  const rememberArtifacts = checkPaidArtifacts(current, result, {
+    resultSchemas: () => paidResultSchemas(skillId),
+    taskView: (artifacts) => completedTaskView(taskId, artifacts),
+  });
   await persistDeliverables(taskId, serviceId, result, db, deferred);
+  if (rememberArtifacts) deferred.push(rememberArtifacts);
   if (result.status === "failed" && result.autoRefundContext) {
     await mergeTransactionMetadata(taskId, {
       auto_refund_class: result.autoRefundContext.class,
