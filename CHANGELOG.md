@@ -22,9 +22,11 @@ All notable changes to this project will be documented here.
   answers exactly as before. See
   [docs/adding-a-service.md](docs/adding-a-service.md#results-behind-an-owner-action).
 - The vendored gateway provider-wire fixtures are re-vendored from
-  `daski-io/gateway` `66b522b0887175d4ab0bfc02b1864319163eb400`: every
-  lifecycle POST names `salesTax, deliverables`, and the full-only vector
-  `artifact.deliverables.accepted` is answered byte for byte.
+  `daski-io/gateway` `86a69f1432d280de36082149772ccad319c87593`: every
+  lifecycle POST names `salesTax, deliverables`, the full-only vector
+  `artifact.deliverables.accepted` is answered byte for byte, and the
+  fixtures' README documents the optional status reuse v1 header (no vector
+  changes for it).
 
 ### Changed
 
