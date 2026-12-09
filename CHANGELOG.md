@@ -117,6 +117,11 @@ All notable changes to this project will be documented here.
 
 ### Security
 
+- The CORS boundary's `origin rejected` warning logs the request path with
+  any run of 32 or more URL-safe characters replaced by `[redacted]`
+  (`loggablePath`), so a bearer link token a service carries in a path
+  never reaches the logs when a request with `Origin: null` or a foreign
+  origin is refused. Short identifiers stay readable.
 - `ws` moves from 8.21.0 to 8.23.1 (an override; the runtime reaches it
   through viem): GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
   unbounded automatic pong responses. The development tools' `cross-spawn`

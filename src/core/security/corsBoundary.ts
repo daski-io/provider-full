@@ -50,6 +50,15 @@ export function buildOriginPolicy(): OriginPolicy {
   };
 }
 
+/**
+ * A request path safe to log: any run of 32 or more URL-safe characters is
+ * replaced, since a service may carry a bearer link token in a path (a
+ * 32-byte token is 43 such characters). Short identifiers stay readable.
+ */
+export function loggablePath(path: string): string {
+  return path.replace(/[A-Za-z0-9_-]{32,}/g, "[redacted]");
+}
+
 function rejectDisallowedOrigin(isAllowed: OriginPolicy) {
   return (req: Request, res: Response, next: NextFunction): void => {
     // An absent header reads as undefined; a browser's opaque origin arrives
@@ -65,7 +74,7 @@ function rejectDisallowedOrigin(isAllowed: OriginPolicy) {
     // attempt indistinguishable from a crash in logs and alerting, and let any
     // browser sending an opaque `Origin: null` spike the error rate. Reject
     // explicitly and log at warn: same fail-closed outcome, honest signal.
-    logWarn("origin rejected", { origin, method: req.method, path: req.path });
+    logWarn("origin rejected", { origin, method: req.method, path: loggablePath(req.path) });
     res.status(403).json({ error: "origin_not_allowed" });
   };
 }
