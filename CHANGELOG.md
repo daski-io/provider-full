@@ -86,6 +86,17 @@ All notable changes to this project will be documented here.
 
 ### Security
 
+- `ws` moves from 8.21.0 to 8.23.1 (an override; the runtime reaches it
+  through viem): GHSA-37g9-w4hg-h9qr, high, memory exhaustion through
+  unbounded automatic pong responses. The development tools' `cross-spawn`
+  moves to 7.1.2 (GHSA-ghv9-86vm-4v8m and two related Windows advisories) and
+  `minimatch` to 11.0.12 (GHSA-cf2h-pxjq-68xw and two related advisories).
+  `npm run security:audit` failed on all three. No source change.
+- The image installs Debian's fixes for PAM (CVE-2025-6020: `libpam0g`,
+  `libpam-modules`, `libpam-modules-bin` and `libpam-runtime`
+  1.5.2-6+deb12u3), zstd (CVE-2026-124851: `libzstd1` 1.5.4+dfsg2-5+deb12u1)
+  and zlib (CVE-2026-85091 and CVE-2026-27171: `zlib1g` 1:1.2.13.dfsg-1+deb12u1),
+  in the same `base` stage. No source, schema or configuration change.
 - The image installs Debian security updates the pinned Node base image
   predates: PCRE2 (`libpcre2-8-0` 10.42-1+deb12u2), Perl (`perl-base`
   5.36.0-7+deb12u4) and APT (`apt` and `libapt-pkg6.0` 2.6.2, including the
