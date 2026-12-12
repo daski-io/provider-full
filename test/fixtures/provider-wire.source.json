@@ -1,6 +1,6 @@
 {
   "repository": "daski-io/gateway",
-  "commit": "86a69f1432d280de36082149772ccad319c87593",
+  "commit": "8b32de31d202ad57075cb4a1df03e956aff48976",
   "path": "test/fixtures/provider-wire",
-  "manifestSha256": "c20e726f10a82f669557446599f90e16810ec4c4eb49f76adcce3c409743c1c3"
+  "manifestSha256": "b065f7a25cfe5307587c5da9430b26b3d0585192d3667c4521147ff2c930f2f6"
 }
