@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-bookworm@sha256:da788743d2060767375896de4d646f7576f5911461444b372616f19ea61db2ec
+        image: mirror.gcr.io/library/postgres:16-bookworm@sha256:da788743d2060767375896de4d646f7576f5911461444b372616f19ea61db2ec
         env:
           POSTGRES_USER: daski
           POSTGRES_PASSWORD: daski
@@ -66,6 +66,10 @@ jobs:
       SUPPORT_EMAIL: support@example.invalid
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Every image comes through Google's Docker Hub mirror (or ghcr.io): shared runners
+      # hit Docker Hub's rate limit. The self-test proves the guard still catches a pull.
+      - name: Image sources
+        run: python3 .github/scripts/check-image-sources.py --self-test && python3 .github/scripts/check-image-sources.py
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -91,7 +95,7 @@ jobs:
       - name: Secret scan
         run: >-
           docker run --rm -v "$PWD:/repo:ro"
-          zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
+          mirror.gcr.io/zricethezav/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854
           detect --source=/repo --no-git --redact
           --config=/repo/.gitleaks.toml --exit-code=1
       - name: Build production image
