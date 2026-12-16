@@ -2,7 +2,7 @@ name: daski-provider-full-dev
 
 services:
   postgres:
-    image: postgres:16-bookworm@sha256:da788743d2060767375896de4d646f7576f5911461444b372616f19ea61db2ec
+    image: mirror.gcr.io/library/postgres:16-bookworm@sha256:da788743d2060767375896de4d646f7576f5911461444b372616f19ea61db2ec
     # This one-service stack needs no Compose DNS. The default bridge keeps
     # loopback publication working on Docker Desktop versions that omit port
     # mappings on generated bridges.

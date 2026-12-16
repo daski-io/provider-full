@@ -4,6 +4,15 @@ All notable changes to this project will be documented here.
 
 ## Unreleased
 
+### Changed
+
+- Images come through Google's Docker Hub mirror (`mirror.gcr.io`, the same
+  digests): the Dockerfile's frontend and Node base, and the test database and
+  secret scanner in CI and `compose.yaml`. Docker Hub limits anonymous pulls
+  per address, which shared CI runners share, so a direct pull fails builds at
+  random. `.github/scripts/check-image-sources.py` (with a self-test) now
+  fails CI on any image that would come from Docker Hub.
+
 ### Added
 
 - The paid-artifact contract, enforced in tests. Result persistence checks a
